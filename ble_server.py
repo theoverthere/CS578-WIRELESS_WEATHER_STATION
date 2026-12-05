@@ -31,6 +31,7 @@ APP_PATH = "/com/weatherstation"
 SERVICE_PATH = APP_PATH + "/service0"
 ADVERTISEMENT_PATH = APP_PATH + "/advertisement0"
 
+#set up the GATT hierarchy
 class Application(dbus.service.Object):
     def __init__(self, bus):
         self.path = APP_PATH
@@ -59,6 +60,7 @@ class Application(dbus.service.Object):
                 )
         return objects
 
+#define a GATT service
 class Service(dbus.service.Object):
     def __init__(self, bus, index, uuid, primary):
         self.path = APP_PATH + "/service" + str(index)
@@ -105,6 +107,7 @@ class Service(dbus.service.Object):
 
         return self.get_properties()[GATT_SERVICE_IFACE]
 
+#define common GATT operations
 class Characteristic(dbus.service.Object):
     def __init__(self, bus, index, uuid, flags, service):
         self.path = service.path + "/char" + str(index)
@@ -186,6 +189,7 @@ class Characteristic(dbus.service.Object):
     def PropertiesChanged(self, interface, changed, invalidated):
         pass
 
+#handle live weather data
 class LiveWeatherCharacteristic(Characteristic):
     def __init__(self, bus, index, service):
         super().__init__(
@@ -273,6 +277,7 @@ class LiveWeatherCharacteristic(Characteristic):
             GLib.source_remove(self.timer_id)
             self.timer_id = None
 
+#return historical reports
 class ReportResponseCharacteristic(Characteristic):
     def __init__(self, bus, index, service):
         super().__init__(
@@ -321,6 +326,7 @@ class ReportResponseCharacteristic(Characteristic):
                 []
             )
 
+#accept historical report requests
 class ReportRequestCharacteristic(Characteristic):
     def __init__(self, bus, index, service, response_characteristic):
         super().__init__(
@@ -348,6 +354,7 @@ class ReportRequestCharacteristic(Characteristic):
 
         self.response_characteristic.send_report(report)
 
+#advertise a BLE device
 class Advertisement(dbus.service.Object):
     def __init__(self, bus):
         self.path = ADVERTISEMENT_PATH
@@ -390,6 +397,7 @@ class Advertisement(dbus.service.Object):
     def Release(self) -> None:
         print("Advertisement released")
 
+#locate a compatible bluetooth adapter
 def find_adapter(bus):
     object_manager = dbus.Interface(
         bus.get_object(BLUEZ_SERVICE_NAME, "/"),
@@ -407,7 +415,7 @@ def find_adapter(bus):
 
     return None
 
-#server initialization function
+#server initialization function - assemble and register everything
 def run_ble_server():
     dbus.mainloop.glib.DBusGMainLoop(
         set_as_default=True
