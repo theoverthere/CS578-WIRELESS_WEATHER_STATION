@@ -264,8 +264,8 @@ class LiveWeatherCharacteristic(Characteristic):
 
         self.notifying = True
 
-        self.timer_id = GLib.timeout_add_seconds(
-            UPDATE_INTERVAL,
+        self.timer_id = GLib.timeout_add(
+            int(UPDATE_INTERVAL * 1000),
             self.send_notification
         )
 
