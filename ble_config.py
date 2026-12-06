@@ -1,3 +1,5 @@
+import os
+
 #bluetooth device name
 DEVICE_NAME = "WeatherStation" 
 
@@ -14,4 +16,4 @@ REPORT_REQUEST_UUID = "a7e10002-6b2c-4d91-8f32-7c1048e291ab"
 REPORT_RESPONSE_UUID = "a7e10003-6b2c-4d91-8f32-7c1048e291ab"
 
 #weather packet update interval in seconds
-UPDATE_INTERVAL = 10
+UPDATE_INTERVAL = float(os.environ.get("WEATHER_INTERVAL", 10))

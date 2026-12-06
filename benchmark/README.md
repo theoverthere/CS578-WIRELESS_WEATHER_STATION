@@ -1,7 +1,7 @@
 # Packet-loss benchmark
 
 Measures how reliably the Pi's live-weather notifications reach a client over BLE, under different conditions (distance, walls, and so on).
-It adds new files only: the Pi code is unchanged, and the packet format and UUIDs are imported from `packet.py` / `ble_config.py`.
+The packet format and UUIDs are imported from `packet.py` / `ble_config.py`, so the benchmark stays in sync with the Pi code.
 
 ## Setup (laptop)
 ```
@@ -17,7 +17,11 @@ python3 benchmark/analyze.py
 The analysis should report roughly 10% loss.
 
 ## Running a real test
-1. On the Pi: `python3 main.py` (unchanged).
+1. On the Pi, start the server at the send rate for the test:
+   ```
+   WEATHER_INTERVAL=0.2 python3 main.py     # 5 packets/s
+   ```
+   `WEATHER_INTERVAL` is in seconds. Without it, the Pi uses the normal 10-second interval.
 2. **Close the Android app** so it isn't connected at the same time.
 3. Put the laptop at the test position and run:
    ```
@@ -29,7 +33,7 @@ The analysis should report roughly 10% loss.
 If the connection drops at long range, the logger reconnects and records the disconnect. Use `--no-reconnect` to end the run instead.
 
 ## Test plan
-At the current send rate (one packet every 10 s, `UPDATE_INTERVAL` in `ble_config.py`), a 10-minute run is about 60 packets, so one lost packet ≈ 1.7%. Use 3 reps per condition.
+Unless stated, use `WEATHER_INTERVAL=0.2` (5 packets/s) and `--duration 120`: about 600 packets per run, so one lost packet ≈ 0.17%. Use 3 reps per condition.
 
 | Condition label | Setup |
 |---|---|
@@ -39,8 +43,11 @@ At the current send rate (one packet every 10 s, `UPDATE_INTERVAL` in `ble_confi
 | `20m-los` | 20 m, line of sight |
 | `5m-1wall` | 5 m, one interior wall |
 | `5m-2wall` | 5 m, two walls |
+| `5m-1hz` / `5m-5hz` / `5m-10hz` | 5 m, line of sight, `WEATHER_INTERVAL` = 1 / 0.2 / 0.1 |
 
-**Possible later change (needs team agreement):** let `UPDATE_INTERVAL` be set from an environment variable and use `GLib.timeout_add` (milliseconds) so tests can send several packets per second. With more packets per run the results are more precise, and send rate becomes something to test. The default behaviour wouldn't change.
+The sensor itself is still read every 10 s, so at fast send rates many packets carry the same reading. That doesn't affect loss: every packet still gets its own sequence number.
+
+When `WEATHER_INTERVAL` is set on the Pi, pass the same value to the logger with `--interval` only in `--simulate` mode. The real logger just records whatever arrives.
 
 ## Metrics
 - **Loss %** = (expected − received) / expected, where expected comes from the span of sequence numbers. Losses before the first or after the last received packet aren't counted.
