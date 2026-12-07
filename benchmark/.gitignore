@@ -1,0 +1,3 @@
+results/sim_*
+results/summary/
+__pycache__/

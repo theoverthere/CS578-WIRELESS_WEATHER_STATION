@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pi Weather Station — Client</title>
+<style>
+  :root {
+    --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --muted:#6b7686; --line:#e3e7ec;
+    --accent:#2563eb; --ok:#16a34a; --warn:#d97706; --bad:#dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f141a; --card:#171e26; --ink:#e6ebf1; --muted:#8b97a7; --line:#26303b; --accent:#60a5fa; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; padding:16px 20px; border-bottom:1px solid var(--line); background:var(--card); }
+  h1 { font-size:18px; margin:0; }
+  h2 { font-size:15px; margin:0 0 12px; }
+  main { max-width:1100px; margin:0 auto; padding:20px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  button { font:inherit; padding:7px 14px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  input[type=text] { font:inherit; padding:6px 10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--ink); }
+  .status { display:inline-flex; align-items:center; gap:6px; color:var(--muted); font-size:14px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--muted); }
+  .dot.on { background:var(--ok); } .dot.demo { background:var(--warn); }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; }
+  .tile .label { color:var(--muted); font-size:13px; }
+  .tile .val { font-size:30px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .tile .unit { font-size:15px; color:var(--muted); font-weight:400; margin-left:3px; }
+  .meta { color:var(--muted); font-size:13px; margin-top:10px; }
+  .tabs button.active { border-color:var(--accent); color:var(--accent); }
+  svg { width:100%; height:260px; display:block; }
+  .axis { stroke:var(--line); } .axis-text { fill:var(--muted); font-size:11px; }
+  .series { fill:none; stroke:var(--accent); stroke-width:2; }
+  table { width:100%; border-collapse:collapse; font-size:14px; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:500; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin:12px 0; }
+  .stats div { background:var(--bg); border-radius:8px; padding:8px 10px; }
+  .stats b { display:block; font-size:20px; font-variant-numeric:tabular-nums; }
+  .stats span { color:var(--muted); font-size:12px; }
+  .hint { color:var(--muted); font-size:13px; }
+  label.inline { display:inline-flex; gap:6px; align-items:center; color:var(--muted); font-size:14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Pi Weather Station</h1>
+  <div class="row">
+    <span class="status"><span id="dot" class="dot"></span><span id="statusText">Disconnected</span></span>
+    <button id="btnConnect" class="primary">Connect via Bluetooth</button>
+    <button id="btnDemo">Demo mode</button>
+    <button id="btnDisconnect" disabled>Stop</button>
+  </div>
+</header>
+
+<main>
+  <section class="card">
+    <h2>Live reading</h2>
+    <div class="tiles">
+      <div class="tile"><div class="label">Temperature</div><div class="val"><span id="vTemp">—</span><span class="unit" id="uTemp">°C</span></div></div>
+      <div class="tile"><div class="label">Humidity</div><div class="val"><span id="vHum">—</span><span class="unit">%</span></div></div>
+      <div class="tile"><div class="label">Pressure</div><div class="val"><span id="vPres">—</span><span class="unit">hPa</span></div></div>
+      <div class="tile"><div class="label">Flags</div><div class="val"><span id="vFlags">—</span></div></div>
+    </div>
+    <div class="meta">
+      Pi timestamp: <span id="vTs">—</span> · seq <span id="vSeq">—</span> ·
+      <label class="inline"><input type="checkbox" id="chkF"> show °F</label>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">History (this session)</h2>
+      <div class="row tabs" id="tabs">
+        <button data-k="temp" class="active">Temp</button>
+        <button data-k="hum">Humidity</button>
+        <button data-k="pres">Pressure</button>
+      </div>
+    </div>
+    <svg id="chart" viewBox="0 0 800 260" preserveAspectRatio="none"></svg>
+    <div class="hint">Readings received this session. A 24-hour history needs the Pi to send the stored log (daily summary characteristic, still to be agreed with Duncan/Brandon).</div>
+  </section>
+
+  <section class="card">
+    <h2>Daily report</h2>
+    <div class="row"><button id="btnReport">Request yesterday's report</button>
+      <span class="hint">Sends "DAILY" to the Pi. It replies with mock text until the 15-minute logging is done.</span></div>
+    <pre id="reportOut" class="hint" style="white-space:pre-wrap;margin:10px 0 0">—</pre>
+  </section>
+
+  <section class="card">
+    <h2>Packet-loss benchmark</h2>
+    <div class="row">
+      <input type="text" id="runLabel" placeholder="Run label, e.g. 10 m, through 1 wall" size="34">
+      <button id="btnRunStart">Start run</button>
+      <button id="btnRunStop" disabled>End run</button>
+      <label class="inline" id="demoLossWrap">demo drop rate
+        <input type="range" id="demoLoss" min="0" max="30" value="5"> <span id="demoLossVal">5%</span>
+      </label>
+    </div>
+    <div class="stats">
+      <div><b id="sRecv">0</b><span>received</span></div>
+      <div><b id="sExp">0</b><span>expected (seq span)</span></div>
+      <div><b id="sLost">0</b><span>lost</span></div>
+      <div><b id="sLoss">—</b><span>loss rate</span></div>
+      <div><b id="sDup">0</b><span>duplicates</span></div>
+      <div><b id="sOoo">0</b><span>out of order</span></div>
+      <div><b id="sGap">—</b><span>mean interval (ms)</span></div>
+    </div>
+    <table>
+      <thead><tr><th>Run</th><th>Received</th><th>Expected</th><th>Lost</th><th>Loss %</th><th>Dup</th><th>OOO</th><th>Mean ms</th><th>Duration</th></tr></thead>
+      <tbody id="runsBody"><tr><td colspan="9" class="hint">No runs yet.</td></tr></tbody>
+    </table>
+    <div class="row" style="margin-top:10px">
+      <button id="btnExportRuns">Export run summary (CSV)</button>
+      <button id="btnExportPackets">Export raw packets (CSV)</button>
+    </div>
+  </section>
+</main>
+
+<script>
+// ===== Config: must match ble_config.py in the team repo =====
+const SERVICE_UUID = "a7e10000-6b2c-4d91-8f32-7c1048e291ab";
+const LIVE_CHAR_UUID = "a7e10001-6b2c-4d91-8f32-7c1048e291ab";
+const REPORT_REQUEST_UUID = "a7e10002-6b2c-4d91-8f32-7c1048e291ab";
+const REPORT_RESPONSE_UUID = "a7e10003-6b2c-4d91-8f32-7c1048e291ab";
+const DEVICE_NAME_PREFIX = "WeatherStation";
+
+// ===== Packet format (must match packet.py in the team repo) =====
+// struct "<HIfffH" = 20 bytes, little-endian:
+// seq u16 @0 | timestamp u32 @2 | temperature f32 °C @6 | humidity f32 % @10 | pressure f32 @14 | flags u16 @18
+// Note: the DHT11 has no pressure sensor, so the Pi currently sends pressure = 0.
+const PACKET_SIZE = 20;
+function decodePacket(dv) {
+  if (dv.byteLength < PACKET_SIZE) throw new Error(`Packet too short: ${dv.byteLength} bytes`);
+  return {
+    seq: dv.getUint16(0, true),
+    ts: dv.getUint32(2, true),
+    temp: dv.getFloat32(6, true),
+    hum: dv.getFloat32(10, true),
+    pres: dv.getFloat32(14, true),
+    flags: dv.getUint16(18, true),
+  };
+}
+function encodePacket(r) {
+  const dv = new DataView(new ArrayBuffer(PACKET_SIZE));
+  dv.setUint16(0, r.seq & 0xFFFF, true);
+  dv.setUint32(2, r.ts, true);
+  dv.setFloat32(6, r.temp, true);
+  dv.setFloat32(10, r.hum, true);
+  dv.setFloat32(14, r.pres, true);
+  dv.setUint16(18, r.flags ?? 0, true);
+  return dv;
+}
+
+// ===== State =====
+const MAX_HISTORY = 2000;
+let history = [];        // {t, temp, hum, pres}
+let chartKey = "temp";
+let reportReq = null, device = null, demoTimer = null, demoSeq = 0;
+let run = null;          // active benchmark run
+let runs = [];           // finished run summaries
+let rawLog = [];         // all packets received during runs
+const $ = id => document.getElementById(id);
+
+// ===== Incoming packets (shared by BLE and demo) =====
+function onPacket(dv) {
+  let r;
+  try { r = decodePacket(dv); } catch (e) { console.warn(e); return; }
+  const arrival = performance.now();
+  // x-axis uses arrival time: the RTC timestamp is whole seconds, so fast send rates would stack points
+  history.push({ t: Date.now(), temp: r.temp, hum: r.hum, pres: r.pres || null });
+  if (history.length > MAX_HISTORY) history.shift();
+  showLive(r);
+  drawChart();
+  if (run) recordForRun(r, arrival);
+}
+
+function showLive(r) {
+  const f = $("chkF").checked;
+  $("vTemp").textContent = (f ? r.temp * 9 / 5 + 32 : r.temp).toFixed(1);
+  $("uTemp").textContent = f ? "°F" : "°C";
+  $("vHum").textContent = r.hum.toFixed(1);
+  $("vPres").textContent = r.pres ? r.pres.toFixed(1) : "n/a";
+  $("vFlags").textContent = "0x" + r.flags.toString(16).padStart(4, "0");
+  $("vTs").textContent = new Date(r.ts * 1000).toLocaleString();
+  $("vSeq").textContent = r.seq;
+}
+$("chkF").onchange = () => { drawChart(); };
+
+// ===== Chart =====
+const SERIES = {
+  temp: { label: "°C", get: d => d.temp },
+  hum: { label: "%", get: d => d.hum },
+  pres: { label: "hPa", get: d => d.pres },
+};
+$("tabs").onclick = e => {
+  const k = e.target.dataset?.k; if (!k) return;
+  chartKey = k;
+  [...$("tabs").children].forEach(b => b.classList.toggle("active", b.dataset.k === k));
+  drawChart();
+};
+function drawChart() {
+  const svg = $("chart"), W = 800, H = 260, L = 50, R = 10, T = 10, B = 28;
+  const s = SERIES[chartKey];
+  let pts = history.map(d => [d.t, s.get(d)]).filter(p => p[1] != null);
+  if (chartKey === "temp" && $("chkF").checked) pts = pts.map(([t, v]) => [t, v * 9 / 5 + 32]);
+  if (pts.length < 2) { svg.innerHTML = `<text x="${W/2}" y="${H/2}" text-anchor="middle" class="axis-text">Waiting for data…</text>`; return; }
+  const t0 = pts[0][0], t1 = pts[pts.length - 1][0] || t0 + 1;
+  let lo = Math.min(...pts.map(p => p[1])), hi = Math.max(...pts.map(p => p[1]));
+  if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+  const x = t => L + (W - L - R) * (t - t0) / Math.max(1, t1 - t0);
+  const y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  let g = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = lo + (hi - lo) * i / 4, yy = y(v);
+    g += `<line class="axis" x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}"/>`;
+    g += `<text class="axis-text" x="${L - 6}" y="${yy + 4}" text-anchor="end">${v.toFixed(1)}</text>`;
+  }
+  for (let i = 0; i <= 4; i++) {
+    const t = t0 + (t1 - t0) * i / 4;
+    g += `<text class="axis-text" x="${x(t)}" y="${H - 8}" text-anchor="middle">${new Date(t).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"})}</text>`;
+  }
+  const d = pts.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
+  svg.innerHTML = g + `<path class="series" d="${d}"/>`;
+}
+
+// ===== Connection: Web Bluetooth =====
+function setStatus(mode, text) {
+  $("dot").className = "dot" + (mode === "on" ? " on" : mode === "demo" ? " demo" : "");
+  $("statusText").textContent = text;
+  const busy = mode !== "off";
+  $("btnConnect").disabled = busy; $("btnDemo").disabled = busy; $("btnDisconnect").disabled = !busy;
+  $("demoLossWrap").style.display = mode === "demo" ? "" : "none";
+}
+$("btnConnect").onclick = async () => {
+  if (!navigator.bluetooth) {
+    alert("Web Bluetooth isn't available in this browser. Use Chrome or Edge (desktop or Android) over https or localhost. Safari/iOS doesn't support it.");
+    return;
+  }
+  try {
+    setStatus("off", "Choosing device…");
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: DEVICE_NAME_PREFIX }, { services: [SERVICE_UUID] }],
+      optionalServices: [SERVICE_UUID],
+    });
+    device.addEventListener("gattserverdisconnected", () => { reportReq = null; setStatus("off", "Disconnected"); });
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SERVICE_UUID);
+    const ch = await svc.getCharacteristic(LIVE_CHAR_UUID);
+    ch.addEventListener("characteristicvaluechanged", e => onPacket(e.target.value));
+    await ch.startNotifications();
+    try { onPacket(await ch.readValue()); } catch (e) { console.warn("initial read failed", e); }
+    // Historical report: write "DAILY" to the request characteristic, answer arrives on the response one
+    reportReq = await svc.getCharacteristic(REPORT_REQUEST_UUID);
+    const resp = await svc.getCharacteristic(REPORT_RESPONSE_UUID);
+    resp.addEventListener("characteristicvaluechanged", e =>
+      $("reportOut").textContent = new TextDecoder().decode(e.target.value));
+    await resp.startNotifications();
+    setStatus("on", `Connected: ${device.name || "device"}`);
+  } catch (e) {
+    console.error(e); setStatus("off", "Disconnected");
+    if (e.name !== "NotFoundError") alert("Bluetooth error: " + e.message);
+  }
+};
+
+// ===== Connection: demo mode (fake Pi, goes through the same encode/decode path) =====
+$("btnDemo").onclick = () => {
+  setStatus("demo", "Demo mode (simulated Pi)");
+  const start = Date.now() / 1000;
+  demoTimer = setInterval(() => {
+    const seq = demoSeq++;
+    const drop = Number($("demoLoss").value) / 100;
+    if (Math.random() < drop) return;                 // simulated packet loss
+    const tSec = Math.floor(Date.now() / 1000);
+    const phase = (tSec - start) / 60;
+    const pkt = encodePacket({
+      seq, ts: tSec,
+      temp: 21 + 3 * Math.sin(phase) + (Math.random() - .5) * .3,
+      hum: 45 + 8 * Math.cos(phase * .7) + (Math.random() - .5),
+      pres: 1013 + 2 * Math.sin(phase * .2) + (Math.random() - .5) * .2,
+    });
+    onPacket(pkt);
+  }, 500);
+};
+$("demoLoss").oninput = e => $("demoLossVal").textContent = e.target.value + "%";
+$("btnDisconnect").onclick = () => {
+  clearInterval(demoTimer); demoTimer = null;
+  if (device?.gatt?.connected) device.gatt.disconnect();
+  setStatus("off", "Disconnected");
+};
+
+// ===== Benchmark =====
+// Loss is measured from sequence numbers: expected = highest - lowest + 1 (unwrapped across 65535->0).
+function recordForRun(r, arrival) {
+  let s = r.seq + run.wraps * 65536;
+  if (run.lastRaw != null && r.seq < run.lastRaw - 32768) { run.wraps++; s += 65536; }
+  run.lastRaw = r.seq;
+  if (run.seen.has(s)) run.dup++;
+  else {
+    if (run.maxSeq != null && s < run.maxSeq) run.ooo++;
+    run.seen.add(s);
+    run.minSeq = run.minSeq == null ? s : Math.min(run.minSeq, s);
+    run.maxSeq = run.maxSeq == null ? s : Math.max(run.maxSeq, s);
+  }
+  if (run.lastArrival != null) { run.gapSum += arrival - run.lastArrival; run.gapN++; }
+  run.lastArrival = arrival;
+  rawLog.push({ run: run.label, seq: r.seq, pi_ts: r.ts, arrival_ms: (arrival - run.startPerf).toFixed(1), temp: r.temp, hum: r.hum, pres: r.pres, flags: r.flags });
+  showRunStats();
+}
+function summarize(rn) {
+  const recv = rn.seen.size;
+  const exp = rn.minSeq == null ? 0 : rn.maxSeq - rn.minSeq + 1;
+  const lost = exp - recv;
+  return {
+    label: rn.label, recv, exp, lost,
+    loss: exp ? (100 * lost / exp) : null,
+    dup: rn.dup, ooo: rn.ooo,
+    meanGap: rn.gapN ? rn.gapSum / rn.gapN : null,
+    durationS: ((rn.endPerf ?? performance.now()) - rn.startPerf) / 1000,
+  };
+}
+function showRunStats() {
+  const s = summarize(run);
+  $("sRecv").textContent = s.recv; $("sExp").textContent = s.exp; $("sLost").textContent = s.lost;
+  $("sLoss").textContent = s.loss == null ? "—" : s.loss.toFixed(2) + "%";
+  $("sDup").textContent = s.dup; $("sOoo").textContent = s.ooo;
+  $("sGap").textContent = s.meanGap == null ? "—" : s.meanGap.toFixed(0);
+}
+$("btnRunStart").onclick = () => {
+  const label = $("runLabel").value.trim() || `Run ${runs.length + 1}`;
+  run = { label, seen: new Set(), minSeq: null, maxSeq: null, dup: 0, ooo: 0, wraps: 0, lastRaw: null,
+          gapSum: 0, gapN: 0, lastArrival: null, startPerf: performance.now(), startWall: new Date().toISOString() };
+  showRunStats();
+  $("btnRunStart").disabled = true; $("btnRunStop").disabled = false;
+};
+$("btnRunStop").onclick = () => {
+  run.endPerf = performance.now();
+  runs.push({ ...summarize(run), started: run.startWall });
+  run = null;
+  $("btnRunStart").disabled = false; $("btnRunStop").disabled = true;
+  $("runLabel").value = "";
+  renderRuns();
+};
+function renderRuns() {
+  $("runsBody").innerHTML = runs.map(s => `<tr><td>${esc(s.label)}</td><td>${s.recv}</td><td>${s.exp}</td><td>${s.lost}</td>
+    <td>${s.loss == null ? "—" : s.loss.toFixed(2)}</td><td>${s.dup}</td><td>${s.ooo}</td>
+    <td>${s.meanGap == null ? "—" : s.meanGap.toFixed(0)}</td><td>${s.durationS.toFixed(0)} s</td></tr>`).join("")
+    || `<tr><td colspan="9" class="hint">No runs yet.</td></tr>`;
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+// ===== CSV export =====
+function downloadCsv(name, rows) {
+  if (!rows.length) { alert("Nothing to export yet."); return; }
+  const cols = Object.keys(rows[0]);
+  const q = v => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const csv = [cols.join(","), ...rows.map(r => cols.map(c => q(r[c])).join(","))].join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = name; a.click(); URL.revokeObjectURL(a.href);
+}
+$("btnExportRuns").onclick = () => downloadCsv("packet_loss_runs.csv", runs.map(s => ({
+  run: s.label, started: s.started, received: s.recv, expected: s.exp, lost: s.lost,
+  loss_pct: s.loss == null ? "" : s.loss.toFixed(3), duplicates: s.dup, out_of_order: s.ooo,
+  mean_interval_ms: s.meanGap == null ? "" : s.meanGap.toFixed(1), duration_s: s.durationS.toFixed(1),
+})));
+$("btnExportPackets").onclick = () => downloadCsv("packet_log.csv", rawLog);
+
+$("btnReport").onclick = async () => {
+  if (demoTimer) { $("reportOut").textContent = "Demo: avg 21.4 °C, min 18.2, max 24.9, avg RH 47 %"; return; }
+  if (!reportReq) { alert("Connect to the station first."); return; }
+  $("reportOut").textContent = "Requesting…";
+  try { await reportReq.writeValue(new TextEncoder().encode("DAILY")); }
+  catch (e) { $("reportOut").textContent = "Request failed: " + e.message; }
+};
+
+setStatus("off", "Disconnected");
+drawChart();
+</script>
+</body>
+</html>
